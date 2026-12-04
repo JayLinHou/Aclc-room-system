@@ -45,7 +45,7 @@ STARTED_AT = None
 PBKDF2_ITERS = 200_000
 ROLES = ("admin", "faculty", "staff", "student")
 RESERVE_ROLES = {"admin", "faculty", "staff", "student"}
-MONITOR_ROLES = {"admin", "staff"}
+MONITOR_ROLES = {"admin","faculty", "staff"}
 
 DEFAULT_SETTINGS = {
     "system_name": "ACLC College Mandaue - Room Monitoring System",
