@@ -91,7 +91,8 @@ CREATE TABLE IF NOT EXISTS rooms(
   capacity INTEGER NOT NULL DEFAULT 40,
   type TEXT NOT NULL DEFAULT 'Classroom',
   location TEXT NOT NULL DEFAULT 'Main Building',
-  override TEXT NOT NULL DEFAULT 'auto' CHECK(override IN ('auto','occupied','maintenance'))
+  override TEXT NOT NULL DEFAULT 'auto' CHECK(override IN ('auto','occupied','maintenance')),
+  force_available INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS reservations(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -248,6 +249,9 @@ def init_db(demo=False):
         db.execute("ALTER TABLE reservations ADD COLUMN reviewed_at TEXT")
     if "review_note" not in cols:
         db.execute("ALTER TABLE reservations ADD COLUMN review_note TEXT NOT NULL DEFAULT ''")
+    room_cols = {r["name"] for r in db.execute("PRAGMA table_info(rooms)")}
+    if "force_available" not in room_cols:
+        db.execute("ALTER TABLE rooms ADD COLUMN force_available INTEGER NOT NULL DEFAULT 0")
     # Requested campus room relocations apply to both fresh and existing installations.
     db.execute("UPDATE rooms SET floor=2 WHERE name='Library'")
     db.execute("UPDATE rooms SET floor=3 WHERE name='Main Auditorium'")
@@ -354,6 +358,8 @@ def compute_rooms(db, floor=None):
         nxt = next((r for r in rs if r["start"] > hm), None)
         if room["override"] == "maintenance":
             status = "maintenance"
+        elif room["force_available"] and room["override"] == "auto":
+            status = "available"      # manual "Available" override ignores bookings
         elif room["override"] == "occupied" or cur:
             status = "occupied"
         elif nxt:
@@ -362,7 +368,8 @@ def compute_rooms(db, floor=None):
             status = "available"
         brief = lambda r: None if not r else {"purpose": r["purpose"], "user": r["user_name"], "start": r["start"], "end": r["end"]}
         out.append({"id": room["id"], "name": room["name"], "floor": room["floor"], "capacity": room["capacity"],
-                    "type": room["type"], "location": room["location"], "override": room["override"],
+                    "type": room["type"], "location": room["location"],
+                    "override": "available" if room["force_available"] and room["override"] == "auto" else room["override"],
                     "status": status, "current": brief(cur), "next": brief(nxt)})
     return out
 
@@ -623,13 +630,14 @@ def get_room(ctx):
 def set_room_status(ctx):
     rid = int(ctx.params[0])
     status = ctx.body.get("status")
-    if status not in ("auto", "occupied", "maintenance"):
-        raise ApiError(400, "Status must be auto, occupied or maintenance.")
+    if status not in ("auto", "available", "occupied", "maintenance"):
+        raise ApiError(400, "Status must be auto, available, occupied or maintenance.")
     room = ctx.db.execute("SELECT * FROM rooms WHERE id=?", (rid,)).fetchone()
     if not room:
         raise ApiError(404, "Room not found.")
-    ctx.db.execute("UPDATE rooms SET override=? WHERE id=?", (status, rid))
-    label = {"auto": "set to automatic status", "occupied": "reported as occupied (Manual Update)", "maintenance": "set to Under Maintenance"}[status]
+    ctx.db.execute("UPDATE rooms SET override=?, force_available=? WHERE id=?",
+                   ("auto" if status == "available" else status, 1 if status == "available" else 0, rid))
+    label = {"auto": "set to automatic status", "available": "set to Available (Manual Update)", "occupied": "reported as occupied (Manual Update)", "maintenance": "set to Under Maintenance"}[status]
     log_activity(ctx.db, "maintenance" if status == "maintenance" else status if status == "occupied" else "available", f"{room['name']} {label}")
     if status in ("occupied", "maintenance"):
         ctx.db.execute("INSERT INTO alerts(level,title,message,active,created_at) VALUES(?,?,?,?,?)",

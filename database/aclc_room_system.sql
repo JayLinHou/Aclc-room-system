@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS `rooms` (
   `type`     VARCHAR(40) NOT NULL DEFAULT 'Classroom',
   `location` VARCHAR(80) NOT NULL DEFAULT 'Main Building',
   `override` ENUM('auto','occupied','maintenance') NOT NULL DEFAULT 'auto',
+  `force_available` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_rooms_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
